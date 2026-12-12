@@ -1,10 +1,9 @@
 #include "backend.hpp"
 
 //____________________________________________________________________________
-node_t* load_node(FILE* file, node_t* parent, const char** variables)
+node_t* load_node(FILE* file, node_t* parent, char** variables)
 {
     assert(file);
-    assert(parent);
     assert(variables);
 
     char buffer[BUFFER_SIZE] = {};
@@ -62,7 +61,7 @@ node_t* load_node(FILE* file, node_t* parent, const char** variables)
 }
 
 //____________________________________________________________________________
-operations str_to_op(const char* op_name)
+operations str_to_op(char* op_name)
 {
     assert(op_name);
 
@@ -78,7 +77,7 @@ operations str_to_op(const char* op_name)
 }
 
 //____________________________________________________________________________
-int get_name_id(const char* name, const char** variables)
+int get_name_id(char* name, char** variables)
 {
     assert(name);
     assert(variables);
@@ -100,6 +99,119 @@ int get_name_id(const char* name, const char** variables)
 
     printf(MY_RED "Too many variables\n" CRESET);
     return -1;
+}
+
+//____________________________________________________________________________
+void gen_expr(FILE* file, node_t* node)
+{
+    assert(file);
+    assert(node);
+
+    switch (node -> type)
+    {
+        case TYPE_NUM:
+            fprintf(file, "PUSH %d\n", node -> num);
+            break;
+        case TYPE_VAR:
+            fprintf(file, "PUSH [%d]\n", node -> var);
+            break;
+        case TYPE_OP:
+            if (node -> left)
+                gen_expr(file, node -> left);
+            if (node -> right)
+                gen_expr(file, node -> right);
+            fprintf(file, "%s\n", op_to_asm(node -> op));
+            break;
+        default:
+            printf(MY_RED "Error in gen_expr\n" CRESET);
+            break;
+    }
+}
+
+//____________________________________________________________________________
+const char* op_to_asm(operations op)
+{
+    switch (op)
+    {
+        case OP_ADD: return "ADD";
+        case OP_SUB: return "SUB";
+        case OP_MUL: return "MUL";
+        case OP_DIV: return "DIV";
+        default: return "???";
+    }
+}
+
+//____________________________________________________________________________
+void gen_stmt(FILE* file, node_t* node, int* label_cnt)
+{
+    assert(file);
+    assert(node);
+
+    switch (node -> op)
+    {
+        case OP_ASSIGN:
+            gen_expr(file, node -> right);
+            fprintf(file, "POP [%d]\n", node -> left -> var);
+            break;
+        case OP_SEQ:
+            gen_stmt(file, node -> left, label_cnt);
+            gen_stmt(file, node -> right, label_cnt);
+            break;
+        case OP_IF:
+            gen_if(file, node, label_cnt);
+            break;
+        case OP_WHILE:
+            gen_while(file, node, label_cnt);
+            break;
+        case OP_IN:
+            fprintf(file, "IN\nPOP [%d]\n", node -> left -> var);
+            break;
+        case OP_OUT:
+            gen_expr(file, node -> left);
+            fprintf(file, "OUT\n");
+            break;
+        case OP_ELSE:
+        case OP_NOT_OP:
+        default:
+            printf(MY_RED "Error in gen_stmt\n" CRESET);
+    }
+}
+
+//____________________________________________________________________________
+void gen_if(FILE* file, node_t* node, int* label_cnt)
+{
+    assert(file);
+    assert(node);
+
+    int id = (*label_cnt)++;
+    node_t* else_branch = node -> right;
+
+    gen_expr(file, node -> left);
+    fprintf(file, "PUSH 0\nJBE ELSE_%d\n", id);
+
+    gen_stmt(file, else_branch -> left, label_cnt);
+    fprintf(file, "JMP END_%d\n", id);
+
+    fprintf(file, ":ELSE_%d:\n", id);
+    if (else_branch -> right)
+        gen_stmt(file, else_branch -> right, label_cnt);
+
+    fprintf(file, ":END_%d\n", id);
+}
+
+//____________________________________________________________________________
+void gen_while(FILE* file, node_t* node, int* label_cnt)
+{
+    int id = (*label_cnt)++;
+
+    fprintf(file, ":WHILE_%d:\n", id);
+    gen_expr(file, node -> left);
+    fprintf(file, "PUSH 0\nJBE END_%d\n", id);
+
+    gen_stmt(file, node -> right, label_cnt);
+    fprintf(file, "JMP WHILE_%d\n", id);
+
+    fprintf(file, ":END_%d:\n", id);
 }
 
 //____________________________________________________________________________
